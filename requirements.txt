@@ -13,3 +13,5 @@ networkx
 gunicorn
 pyjwt
 ffmpeg
+whitenoise
+psycopg[binary]

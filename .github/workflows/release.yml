@@ -1,0 +1,193 @@
+name: Release and Docker image
+
+# Versions are git tags in the form vMAJOR.MINOR.PATCH.
+#
+#   - push to main      -> bumps the version, creates tag + GitHub Release,
+#                          builds the image and pushes it to the internal
+#                          registry as <version>, <major>.<minor>, sha-<short>, latest
+#   - manual run        -> same, choosing the bump (patch / minor / major)
+#   - push of a v* tag  -> no bump: builds and pushes the image of that tag
+#                          (latest is moved too)
+#
+# Bump on push to main: patch by default; put "[minor]" or "[major]" in any
+# commit message of the push to raise that part instead, or "[skip release]"
+# to push without creating a release. With no tag yet, the first release is
+# v1.0.0.
+#
+# Configure in Settings > Secrets and variables > Actions:
+#   vars.REGISTRY            registry host, e.g. registry.example.org[:port]  (required)
+#   vars.IMAGE_NAME          optional, repository inside the registry
+#                            (default: <owner>/<repo>, lowercased)
+#   secrets.REGISTRY_USERNAME / secrets.REGISTRY_PASSWORD
+#   vars.DOCKER_RUNNER       optional runner label (default ubuntu-latest); use a
+#                            self-hosted runner if the registry is not reachable
+#                            from the internet
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Version part to raise"
+        required: true
+        type: choice
+        options: [patch, minor, major]
+        default: patch
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    # Serialize releases so two pushes never compute the same version.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      release: ${{ steps.resolve.outputs.release }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Resolve version
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_BUMP: ${{ inputs.bump }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          # A pushed tag is already a release: just build it.
+          if [ "$REF_TYPE" = "tag" ]; then
+            [[ "$REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+              || { echo "::error::Tag $REF_NAME is not in the form vX.Y.Z"; exit 1; }
+            echo "version=${REF_NAME#v}" >> "$GITHUB_OUTPUT"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          # Messages of the commits in this push (or the last commit as fallback)
+          if [ "$EVENT" = "push" ] && [ -n "$BEFORE" ] \
+             && [ "$BEFORE" != "0000000000000000000000000000000000000000" ] \
+             && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            MESSAGES=$(git log --format=%B "$BEFORE..HEAD")
+          else
+            MESSAGES=$(git log -1 --format=%B HEAD)
+          fi
+
+          if [ "$EVENT" = "push" ] && grep -qiF "[skip release]" <<<"$MESSAGES"; then
+            echo "[skip release] found: no new version."
+            echo "release=skip" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            BUMP="$INPUT_BUMP"
+          elif grep -qiF "[major]" <<<"$MESSAGES"; then
+            BUMP=major
+          elif grep -qiF "[minor]" <<<"$MESSAGES"; then
+            BUMP=minor
+          else
+            BUMP=patch
+          fi
+
+          LATEST=$(git tag --list 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1 || true)
+          if [ -z "$LATEST" ]; then
+            VERSION=1.0.0
+          else
+            IFS=. read -r MAJOR MINOR PATCH <<<"${LATEST#v}"
+            case "$BUMP" in
+              major) VERSION="$((MAJOR + 1)).0.0" ;;
+              minor) VERSION="${MAJOR}.$((MINOR + 1)).0" ;;
+              *)     VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))" ;;
+            esac
+          fi
+          echo "Latest: ${LATEST:-none} | bump: $BUMP -> v$VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "release=true" >> "$GITHUB_OUTPUT"
+
+      # Created with GITHUB_TOKEN on purpose: the new tag does not trigger this
+      # workflow again, so the image is built only once, by the job below.
+      - name: Create tag and GitHub Release
+        if: steps.resolve.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --generate-notes \
+            --latest
+
+  docker:
+    needs: version
+    if: needs.version.outputs.release != 'skip'
+    runs-on: ${{ vars.DOCKER_RUNNER || 'ubuntu-latest' }}
+    env:
+      REGISTRY: ${{ vars.REGISTRY }}
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Resolve image name
+        id: image
+        env:
+          IMAGE_NAME: ${{ vars.IMAGE_NAME || github.repository }}
+        run: |
+          [ -n "$REGISTRY" ] || { echo "::error::Repository variable REGISTRY is not set"; exit 1; }
+          # registry paths must be lowercase (the repo name has capitals)
+          NAME=$(echo "$REGISTRY/$IMAGE_NAME" | tr '[:upper:]' '[:lower:]')
+          echo "Image: $NAME:$VERSION"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ steps.image.outputs.name }}
+          flavor: latest=false
+          tags: |
+            type=semver,pattern={{version}},value=v${{ env.VERSION }}
+            type=semver,pattern={{major}}.{{minor}},value=v${{ env.VERSION }}
+            type=sha
+            type=raw,value=latest
+          labels: |
+            org.opencontainers.image.version=${{ env.VERSION }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          {
+            echo "### Release v$VERSION — image pushed"
+            echo '```'
+            echo "${{ steps.meta.outputs.tags }}"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

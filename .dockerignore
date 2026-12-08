@@ -1,0 +1,23 @@
+.git/
+.github/
+.env
+.env.example
+.gitignore
+.DS_Store
+**/.DS_Store
+log_cineca.sh
+gunicorn.conf.py
+gunicorn.conf.py.example
+db.sqlite3
+
+__pycache__/
+**/__pycache__/
+.venv/
+venv/
+**/migrations/
+
+# downloaded at build time by threejs_setup.sh
+static/js/threejs
+
+Dockerfile
+.dockerignore
