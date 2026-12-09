@@ -71,12 +71,17 @@ RUN SECRET_KEY=build ALLOWED_HOSTS=localhost \
     && chmod +x docker-entrypoint.sh
 
 VOLUME ["${DATA_DIR}", "${MEDIA_ROOT}", "${LOG_ROOT_PATH}"]
-EXPOSE 8000
+
+ARG APP_PORT=8000
+ENV APP_PORT=${APP_PORT}
+EXPOSE ${APP_PORT}
+
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
-CMD ["gunicorn", "neural_circuit_visualizer.wsgi:application", \
-     "--bind", "0.0.0.0:8000", \
-     "--timeout", "3600", \
-     "--access-logfile", "-", \
-     "--error-logfile", "-", \
-     "--capture-output"]
+# sh -c so that ${APP_PORT} is expanded at runtime; exec keeps gunicorn as PID 1.
+CMD ["sh", "-c", "exec gunicorn neural_circuit_visualizer.wsgi:application \
+     --bind 0.0.0.0:${APP_PORT} \
+     --timeout 3600 \
+     --access-logfile - \
+     --error-logfile - \
+     --capture-output"]
