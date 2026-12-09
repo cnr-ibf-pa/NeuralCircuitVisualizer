@@ -60,11 +60,11 @@ COPY --from=threejs /build/static/js/threejs ./static/js/threejs
 # only and are NOT kept in the image.
 RUN SECRET_KEY=build ALLOWED_HOSTS=localhost \
     OIDC_RP_CLIENT_ID=x OIDC_RP_CLIENT_SECRET=x \
-    SERVICE_ACCOUNT_URL=x SERVICE_ACCOUNT_APPKEY=x SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER=x \
+    SERVICE_ACCOUNT_URL=x SERVICE_ACCOUNT_APPKEY=x \
     python manage.py makemigrations api hpc_integration \
     && mkdir -p "$DATA_DIR" "$MEDIA_ROOT" "$LOG_ROOT_PATH" \
-    && echo "Hello world!" >> "$SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER" \
-    && chmod +x docker-entrypoint.sh \
+    && echo "Hello world!" > "$SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER" \
+    && chmod +x docker-entrypoint.sh
 
 VOLUME ["${DATA_DIR}", "${MEDIA_ROOT}", "${LOG_ROOT_PATH}"]
 EXPOSE 8000
