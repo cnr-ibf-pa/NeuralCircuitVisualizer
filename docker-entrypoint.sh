@@ -23,8 +23,8 @@ SERVICE_ACCOUNT_URL SERVICE_ACCOUNT_APPKEY SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER"
 
 # "dev" (default) uses SQLite, any other value Postgres (see settings.py).
 if [ "${ENVIRONMENT:-dev}" = "dev" ]; then
-    # Default SQLite file lives in the /app/data volume.
-    export SQLITE_PATH="${SQLITE_PATH:-/app/data/db.sqlite3}"
+    # Default SQLite file lives in the data volume (SQLITE_PATH set in the Dockerfile).
+    export SQLITE_PATH="${SQLITE_PATH:-${DATA_DIR:-/app/data}/db.sqlite3}"
     mkdir -p "$(dirname "$SQLITE_PATH")"
 else
     required="$required DATABASE_NAME"
@@ -42,7 +42,7 @@ if [ -n "$missing" ]; then
     exit 1
 fi
 
-mkdir -p "${MEDIA_ROOT}"
+mkdir -p "$MEDIA_ROOT" "$LOG_ROOT_PATH"
 
 # Retry migrations so the container survives a database that is still starting.
 tries="${DB_WAIT_RETRIES:-30}"

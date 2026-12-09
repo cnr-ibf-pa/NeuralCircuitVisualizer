@@ -28,18 +28,23 @@ ENV APP_VERSION=${VERSION} \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    # Container-internal paths (can be overridden at runtime)
-    MEDIA_ROOT=/app/media \
-    LOG_ROOT_PATH=/app/logs \
     # Gunicorn worker count (read natively by gunicorn)
     WEB_CONCURRENCY=3
+
+# Container-internal paths read by settings.py (can be overridden at runtime,
+# but then mount the volumes on the new paths). DATA_DIR holds the SQLite file
+# used when ENVIRONMENT=dev.
+ENV DATA_DIR=/app/data \
+    MEDIA_ROOT=/app/media \
+    LOG_ROOT_PATH=/app/logs \
+    SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER=/app/sa_placeholder.txt
+
+ENV SQLITE_PATH=${DATA_DIR}/db.sqlite3
 
 # ffmpeg binary is needed by the video-export endpoint (api/views.py)
 RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
-
-RUN useradd --create-home --uid 1000 ncv
 
 # App code lives in /app/src
 WORKDIR /app/src
@@ -57,13 +62,11 @@ RUN SECRET_KEY=build ALLOWED_HOSTS=localhost \
     OIDC_RP_CLIENT_ID=x OIDC_RP_CLIENT_SECRET=x \
     SERVICE_ACCOUNT_URL=x SERVICE_ACCOUNT_APPKEY=x SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER=x \
     python manage.py makemigrations api hpc_integration \
-    && mkdir -p /app/logs /app/data /app/media \
+    && mkdir -p "$DATA_DIR" "$MEDIA_ROOT" "$LOG_ROOT_PATH" \
+    && echo "Hello world!" >> "$SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER" \
     && chmod +x docker-entrypoint.sh \
-    && chown -R ncv:ncv /app
 
-USER ncv
-
-VOLUME ["/app/data", "/app/media", "/app/logs"]
+VOLUME ["${DATA_DIR}", "${MEDIA_ROOT}", "${LOG_ROOT_PATH}"]
 EXPOSE 8000
 
 ENTRYPOINT ["./docker-entrypoint.sh"]
