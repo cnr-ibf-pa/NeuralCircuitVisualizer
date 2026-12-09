@@ -43,6 +43,8 @@ if [ -n "$missing" ]; then
 fi
 
 mkdir -p "$MEDIA_ROOT" "$LOG_ROOT_PATH"
+# WhiteNoise warns at every worker start if STATIC_ROOT does not exist.
+[ -n "${STATIC_ROOT:-}" ] && mkdir -p "$STATIC_ROOT"
 
 # Retry migrations so the container survives a database that is still starting.
 tries="${DB_WAIT_RETRIES:-30}"

@@ -28,6 +28,10 @@ ENV APP_VERSION=${VERSION} \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    # The container may run with any UID (docker run --user / compose "user:"),
+    # often without a passwd entry, so HOME would be "/" (not writable): gunicorn
+    # (>= 25.1) creates its control socket under $HOME/.gunicorn.
+    HOME=/tmp \
     # Gunicorn worker count (read natively by gunicorn)
     WEB_CONCURRENCY=3
 
