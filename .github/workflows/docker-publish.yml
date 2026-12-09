@@ -1,4 +1,4 @@
-name: Release and Docker image
+name: Docker image
 
 # Versions are git tags in the form vMAJOR.MINOR.PATCH.
 #

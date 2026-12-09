@@ -17,8 +17,37 @@ import environ
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+EBRAINS_IAM_URL = 'https://iam.ebrains.eu/auth/realms/hbp/protocol/openid-connect'
+
+# Variables with a default are optional; any other variable read below with
+# env('NAME') is required and startup fails if it is missing (see .env.example).
 env = environ.Env(
     DEBUG=(bool, False),
+    ENVIRONMENT=(str, 'dev'),
+    SESSION_COOKIE_AGE=(int, 86400),
+    SESSION_SAVE_EVERY_REQUEST=(bool, False),
+    SESSION_EXPIRES_AT_BROWSER_CLOSE=(bool, True),
+    SECURE_PROXY_SSL_HEADER=(bool, False),
+    SECURE_SSL_REDIRECT=(bool, False),
+    SECURE_HSTS_SECONDS=(int, 31536000),  # 31536000 seconds = 1 year
+    SECURE_HSTS_INCLUDE_SUBDOMAINS=(bool, False),
+    SECURE_HSTS_PRELOAD=(bool, False),
+    SESSION_COOKIE_SECURE=(bool, False),
+    CSRF_COOKIE_SECURE=(bool, False),
+    DATABASE_USER=(str, 'postgres'),
+    DATABASE_PASSWORD=(str, ''),
+    DATABASE_HOST=(str, 'localhost'),
+    DATABASE_PORT=(str, '5432'),
+    DATABASE_CONN_MAX_AGE=(int, 60),
+    SQLITE_PATH=(str, str(BASE_DIR / 'db.sqlite3')),
+    MEDIA_ROOT=(str, str(BASE_DIR / 'media')),
+    STATIC_ROOT=(str, str(BASE_DIR / 'static_root')),
+    LOG_ROOT_PATH=(str, str(BASE_DIR.parent / 'logs')),
+    OIDC_RP_SIGN_ALGO=(str, 'RS256'),
+    OIDC_OP_AUTHORIZATION_ENDPOINT=(str, f'{EBRAINS_IAM_URL}/auth'),
+    OIDC_OP_TOKEN_ENDPOINT=(str, f'{EBRAINS_IAM_URL}/token'),
+    OIDC_OP_USER_ENDPOINT=(str, f'{EBRAINS_IAM_URL}/userinfo'),
+    OIDC_OP_JWKS_ENDPOINT=(str, f'{EBRAINS_IAM_URL}/certs'),
 )
 
 environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
@@ -27,10 +56,13 @@ environ.Env.read_env(os.path.join(BASE_DIR, '.env'))
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
-
 DEBUG = env('DEBUG')
+
+# SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = env('SECRET_KEY')
 ALLOWED_HOSTS = env.list('ALLOWED_HOSTS')
+
+ENVIRONMENT = env('ENVIRONMENT')
 
 
 # Application definition
@@ -84,33 +116,24 @@ WSGI_APPLICATION = 'neural_circuit_visualizer.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
-# DB_ENGINE accepts a short alias ("sqlite", "postgres") or a full Django backend path.
-DB_ENGINE_ALIASES = {
-    'sqlite': 'django.db.backends.sqlite3',
-    'sqlite3': 'django.db.backends.sqlite3',
-    'postgres': 'django.db.backends.postgresql',
-    'postgresql': 'django.db.backends.postgresql',
-}
-_db_engine = env('DB_ENGINE', default='sqlite')
-DB_ENGINE = DB_ENGINE_ALIASES.get(_db_engine.lower(), _db_engine)
-
-if DB_ENGINE == 'django.db.backends.sqlite3':
+# SQLite in dev; otherwise PostgreSQL configured from the DATABASE_* variables.
+if ENVIRONMENT == 'dev':
     DATABASES = {
         'default': {
-            'ENGINE': DB_ENGINE,
-            'NAME': env('DB_NAME', default=str(BASE_DIR / 'db.sqlite3')),
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': env('SQLITE_PATH'),
         }
     }
 else:
     DATABASES = {
         'default': {
-            'ENGINE': DB_ENGINE,
-            'NAME': env('DB_NAME'),
-            'USER': env('DB_USER'),
-            'PASSWORD': env('DB_PASSWORD'),
-            'HOST': env('DB_HOST'),
-            'PORT': env('DB_PORT', default='5432'),
-            'CONN_MAX_AGE': env.int('DB_CONN_MAX_AGE', default=60),
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': env('DATABASE_NAME'),
+            'USER': env('DATABASE_USER'),
+            'PASSWORD': env('DATABASE_PASSWORD'),
+            'HOST': env('DATABASE_HOST'),
+            'PORT': env('DATABASE_PORT'),
+            'CONN_MAX_AGE': env('DATABASE_CONN_MAX_AGE'),
         }
     }
 
@@ -146,7 +169,7 @@ USE_I18N = True
 USE_TZ = True
 
 MEDIA_ROOT = env('MEDIA_ROOT')
-STATIC_ROOT = env('STATIC_ROOT', default=str(BASE_DIR / 'static_root'))
+STATIC_ROOT = env('STATIC_ROOT')
 
 STATIC_URL = '/static/'
 
@@ -173,11 +196,10 @@ OIDC_OP_AUTHORIZATION_ENDPOINT = env('OIDC_OP_AUTHORIZATION_ENDPOINT')
 OIDC_OP_TOKEN_ENDPOINT = env('OIDC_OP_TOKEN_ENDPOINT')
 OIDC_OP_USER_ENDPOINT = env('OIDC_OP_USER_ENDPOINT')
 OIDC_RP_SIGN_ALGO = env('OIDC_RP_SIGN_ALGO')
-OIDC_OP_JWKS_ENDPOINT= env('OIDC_OP_JWKS_ENDPOINT')
+OIDC_OP_JWKS_ENDPOINT = env('OIDC_OP_JWKS_ENDPOINT')
 
-OIDC_RP_SCOPES="openid profile email"
+OIDC_RP_SCOPES = 'openid profile email'
 
-LOGIN_REDIRECT_URL = '/'
 OIDC_STORE_ACCESS_TOKEN = True
 
 LOGIN_URL = 'oidc_authentication_init'
@@ -195,7 +217,19 @@ AUTHENTICATION_BACKENDS = (
 
 UNICORE_JOB_TAGS = ['neural_circuit_visualizer']
 
-SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_AGE = env('SESSION_COOKIE_AGE')
+SESSION_SAVE_EVERY_REQUEST = env('SESSION_SAVE_EVERY_REQUEST')
+SESSION_EXPIRE_AT_BROWSER_CLOSE = env('SESSION_EXPIRES_AT_BROWSER_CLOSE')
+
+SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https') if env('SECURE_PROXY_SSL_HEADER') else None
+SECURE_SSL_REDIRECT = env('SECURE_SSL_REDIRECT')
+
+SECURE_HSTS_SECONDS = env('SECURE_HSTS_SECONDS')
+SECURE_HSTS_INCLUDE_SUBDOMAINS = env('SECURE_HSTS_INCLUDE_SUBDOMAINS')
+SECURE_HSTS_PRELOAD = env('SECURE_HSTS_PRELOAD')
+
+SESSION_COOKIE_SECURE = env('SESSION_COOKIE_SECURE')
+CSRF_COOKIE_SECURE = env('CSRF_COOKIE_SECURE')
 
 
 NETWORK_GLOBAL_VARIABLE = None
@@ -210,9 +244,8 @@ SERVICE_ACCOUNT_APPKEY = env('SERVICE_ACCOUNT_APPKEY')
 SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER = env('SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER')
 
 
-LOG_DIR = BASE_DIR / '../logs'
-if not LOG_DIR.exists():
-    LOG_DIR.mkdir()
+LOG_ROOT_PATH = Path(env('LOG_ROOT_PATH'))
+LOG_ROOT_PATH.mkdir(parents=True, exist_ok=True)
 
 LOGGING = {
     'version': 1,
@@ -227,7 +260,7 @@ LOGGING = {
         'app_file': {
             'level': 'DEBUG',
             'class': 'logging.FileHandler',
-            'filename': LOG_DIR / 'app.log',
+            'filename': LOG_ROOT_PATH / 'app.log',
             'formatter': 'verbose',
         },
         'console': {

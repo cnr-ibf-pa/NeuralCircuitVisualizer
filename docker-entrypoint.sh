@@ -18,23 +18,17 @@ os.execvpe(sys.argv[1], sys.argv[1:], env)
 fi
 
 # Fail fast with a clear message when a required env var is missing.
-required="SECRET_KEY ALLOWED_HOSTS \
-OIDC_RP_CLIENT_ID OIDC_RP_CLIENT_SECRET OIDC_RP_SIGN_ALGO \
-OIDC_OP_AUTHORIZATION_ENDPOINT OIDC_OP_TOKEN_ENDPOINT OIDC_OP_USER_ENDPOINT OIDC_OP_JWKS_ENDPOINT \
+required="SECRET_KEY ALLOWED_HOSTS OIDC_RP_CLIENT_ID OIDC_RP_CLIENT_SECRET \
 SERVICE_ACCOUNT_URL SERVICE_ACCOUNT_APPKEY SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER"
 
-DB_ENGINE="${DB_ENGINE:-sqlite}"
-case "$DB_ENGINE" in
-    sqlite|sqlite3|django.db.backends.sqlite3)
-        # Default SQLite file lives in the /app/data volume.
-        export DB_NAME="${DB_NAME:-/app/data/db.sqlite3}"
-        mkdir -p "$(dirname "$DB_NAME")"
-        ;;
-    *)
-        required="$required DB_NAME DB_USER DB_PASSWORD DB_HOST"
-        ;;
-esac
-export DB_ENGINE
+# "dev" (default) uses SQLite, any other value Postgres (see settings.py).
+if [ "${ENVIRONMENT:-dev}" = "dev" ]; then
+    # Default SQLite file lives in the /app/data volume.
+    export SQLITE_PATH="${SQLITE_PATH:-/app/data/db.sqlite3}"
+    mkdir -p "$(dirname "$SQLITE_PATH")"
+else
+    required="$required DATABASE_NAME"
+fi
 
 missing=""
 for var in $required; do

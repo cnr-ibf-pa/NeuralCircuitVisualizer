@@ -30,6 +30,7 @@ ENV APP_VERSION=${VERSION} \
     PIP_DISABLE_PIP_VERSION_CHECK=1 \
     # Container-internal paths (can be overridden at runtime)
     MEDIA_ROOT=/app/media \
+    LOG_ROOT_PATH=/app/logs \
     # Gunicorn worker count (read natively by gunicorn)
     WEB_CONCURRENCY=3
 
@@ -40,7 +41,7 @@ RUN apt-get update \
 
 RUN useradd --create-home --uid 1000 ncv
 
-# App code lives in /app/src so that settings' LOG_DIR (BASE_DIR/../logs) is /app/logs
+# App code lives in /app/src
 WORKDIR /app/src
 
 COPY requirements.txt .
@@ -53,9 +54,7 @@ COPY --from=threejs /build/static/js/threejs ./static/js/threejs
 # Settings require these vars on import: dummy values are used for this step
 # only and are NOT kept in the image.
 RUN SECRET_KEY=build ALLOWED_HOSTS=localhost \
-    OIDC_RP_CLIENT_ID=x OIDC_RP_CLIENT_SECRET=x OIDC_RP_SIGN_ALGO=RS256 \
-    OIDC_OP_AUTHORIZATION_ENDPOINT=x OIDC_OP_TOKEN_ENDPOINT=x \
-    OIDC_OP_USER_ENDPOINT=x OIDC_OP_JWKS_ENDPOINT=x \
+    OIDC_RP_CLIENT_ID=x OIDC_RP_CLIENT_SECRET=x \
     SERVICE_ACCOUNT_URL=x SERVICE_ACCOUNT_APPKEY=x SERVICE_ACCOUNT_FILEPATH_PLACEHOLDER=x \
     python manage.py makemigrations api hpc_integration \
     && mkdir -p /app/logs /app/data /app/media \
